@@ -1,0 +1,23 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+.env
+.ipynb_checkpoints/
+
+# Model weights, voices and generated audio never go in git
+storage/*
+!storage/.gitkeep
+!storage/README.md
+*.safetensors
+*.pt
+*.ckpt
+*.wav
+*.mp3
+*.flac
+wandb/
+runs/
