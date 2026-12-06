@@ -1,0 +1,3 @@
+audio_file,text,speaker_id,gender,dialect,style,emotion,quality,consent_ref,notes
+spk01_0001.wav,مرحبا بيكم في محلنا الجديد، كل يوم عندنا حاجة جديدة,spk01,female,alg_standard,commercial,warm,A,CONTRACT-001,
+spk01_0002.wav,السعر غير ألفين وخمسمية دينار,spk01,female,alg_standard,promotional,excited,A,CONTRACT-001,

@@ -25,7 +25,7 @@ tts = [
 dev = ["pytest>=8", "mypy>=1.10", "ruff>=0.5"]
 
 [tool.setuptools.packages.find]
-include = ["ai_engine*"]
+include = ["ai_engine*", "training*"]
 
 [tool.setuptools.package-data]
 "ai_engine.text_processing" = ["data/*.json"]
