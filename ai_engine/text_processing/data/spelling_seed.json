@@ -1,0 +1,10 @@
+{
+  "_comment": "Seed list of canonical spellings. Any variant that folds to the same key (ث/ت, ذ/د, ظ/ض, hamza, ة/ه, ڨ/ق) is rewritten to the form listed here. The real lexicon should be built from the training transcripts with SpellingLexicon.from_corpus.",
+  "words": [
+    "ثاني", "ثانية", "ثمن", "كثر", "أكثر", "ثقة", "ثقيل", "مثل", "حديث", "ثلج",
+    "ذهب", "هذا", "هذي", "هذاك", "هذيك", "هكذا", "لذيذ", "ذوق", "ظرف", "نظيف", "حافظ",
+    "أحسن", "أفضل", "أكبر", "أرخص", "أسعار", "أنا", "إذا", "ألف", "آلاف",
+    "بزاف", "واش", "كيفاش", "علاش", "شحال", "كاين", "كاينة", "مليح", "مليحة",
+    "ڨاع", "الجزائر", "ولاية", "دينار", "دنانير", "توصيل", "عرض", "تخفيض", "أسبوع"
+  ]
+}

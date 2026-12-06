@@ -1,0 +1,14 @@
+# Core (text engine, voice profiles, tests) - no GPU needed.
+pydantic>=2.6
+numpy>=1.26
+soundfile>=0.12
+pytest>=8
+
+# Model stack - only on machines that run synthesis or training.
+# torch and torchaudio MUST be the same version: installing habibi-tts on its own can
+# pull a newer torchaudio that fails to load next to torch (seen with 2.8.0 / 2.11.0).
+torch>=2.4.0,<2.9.0
+torchaudio>=2.4.0,<2.9.0
+f5-tts>=1.2.0
+habibi-tts>=0.1.3
+huggingface_hub>=0.24
