@@ -22,10 +22,11 @@ tts = [
     "torchaudio>=2.4.0,<2.9.0",
     "huggingface_hub>=0.24",
 ]
+collect = ["playwright>=1.45"]
 dev = ["pytest>=8", "mypy>=1.10", "ruff>=0.5"]
 
 [tool.setuptools.packages.find]
-include = ["ai_engine*", "training*"]
+include = ["ai_engine*", "training*", "data_collection*"]
 
 [tool.setuptools.package-data]
 "ai_engine.text_processing" = ["data/*.json"]
