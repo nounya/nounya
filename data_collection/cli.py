@@ -1,8 +1,8 @@
 """Command line of the ads collection tool.
 
-    python -m data_collection collect --target 5000      Facebook ads shown in Algeria -> audio
-    python -m data_collection extract VIDEOS --out AUDIO  any folder of videos -> audio only
-    python -m data_collection stats | export | reclassify
+python -m data_collection collect --target 5000      Facebook ads shown in Algeria -> audio
+python -m data_collection extract VIDEOS --out AUDIO  any folder of videos -> audio only
+python -m data_collection stats | export | reclassify
 """
 
 from __future__ import annotations
@@ -10,12 +10,15 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 from .audio import AudioError, ExtractResult, NoAudioError, audio_from_url, extract_folder, require_ffmpeg
 from .classify import DEFAULT_BLOCKED_PAGES, classify_ad
 from .meta_ad_library import DEFAULT_KEYWORDS, CollectorConfig, MetaAdLibraryCollector, RateLimitedError
 from .store import AdRecord, AdStore
+
+MAX_WORKERS = 8
 
 
 def _lines(path: Path | None) -> list[str]:
@@ -24,34 +27,48 @@ def _lines(path: Path | None) -> list[str]:
     return [line.strip() for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
-def _save_audio(store: AdStore, out: Path, *, include_unknown: bool, wav_rate: int) -> int:
-    """Download every accepted ad that has no audio yet. Returns how many clips were saved."""
+def _save_audio(store: AdStore, out: Path, *, include_unknown: bool, wav_rate: int, workers: int = 4) -> int:
+    """Download every accepted ad that has no audio yet. Returns how many clips were saved.
+
+    Several videos are downloaded at once; this only touches the video files, not the
+    browsing of the Ad Library. The database is updated from this thread alone.
+    """
+    rows = store.pending(include_unknown=include_unknown)
+    if not rows:
+        return 0
     saved = 0
-    for row in store.pending(include_unknown=include_unknown):
-        ad_id = row["ad_id"]
-        try:
-            result = audio_from_url(row["video_url"], out / "audio", ad_id, wav_rate=wav_rate)
-        except NoAudioError:
-            store.mark(ad_id, "no_audio")
-            continue
-        except (AudioError, OSError) as error:
-            store.mark(ad_id, "failed", str(error))
-            continue
-        if store.sha_exists(result.sha256):
-            # Same sound track as an ad already saved (a creative reused by another ad).
-            result.original.unlink(missing_ok=True)
-            result.wav.unlink(missing_ok=True)
-            store.mark(ad_id, "duplicate")
-            continue
-        store.mark_done(
-            ad_id,
-            original=str(result.original.relative_to(out)),
-            wav=str(result.wav.relative_to(out)),
-            duration=result.info.duration,
-            sample_rate=result.info.sample_rate,
-            sha256=result.sha256,
-        )
-        saved += 1
+    with ThreadPoolExecutor(max_workers=max(1, min(workers, MAX_WORKERS))) as pool:
+        jobs = {
+            pool.submit(
+                audio_from_url, row["video_url"], out / "audio", row["ad_id"], wav_rate=wav_rate
+            ): row["ad_id"]
+            for row in rows
+        }
+        for job in as_completed(jobs):
+            ad_id = jobs[job]
+            try:
+                result = job.result()
+            except NoAudioError:
+                store.mark(ad_id, "no_audio")
+                continue
+            except (AudioError, OSError) as error:
+                store.mark(ad_id, "failed", str(error))
+                continue
+            if store.sha_exists(result.sha256):
+                # Same sound track as an ad already saved (a creative reused by another ad).
+                result.original.unlink(missing_ok=True)
+                result.wav.unlink(missing_ok=True)
+                store.mark(ad_id, "duplicate")
+                continue
+            store.mark_done(
+                ad_id,
+                original=str(result.original.relative_to(out)),
+                wav=str(result.wav.relative_to(out)),
+                duration=result.info.duration,
+                sample_rate=result.info.sample_rate,
+                sha256=result.sha256,
+            )
+            saved += 1
     return saved
 
 
@@ -76,11 +93,15 @@ def _collect(args: argparse.Namespace) -> int:
             result = classify_ad(record.searchable_text, record.page_name, blocked_pages=blocked)
             if store.add(record, result) and result.origin == "algerian":
                 kept += 1
-        saved = 0 if args.no_download else _save_audio(
-            store, out, include_unknown=args.include_unknown, wav_rate=args.wav_rate
-        )
+        saved = 0
+        if not args.no_download:
+            saved = _save_audio(
+                store, out, include_unknown=args.include_unknown, wav_rate=args.wav_rate, workers=args.workers
+            )
         total = store.count_done()
-        print(f"[{query}] seen {len(records)}, algerian {kept}, audio saved {saved} (total {total})", flush=True)
+        print(
+            f"[{query}] seen {len(records)}, algerian {kept}, audio saved {saved} (total {total})", flush=True
+        )
         return total < args.target
 
     try:
@@ -139,16 +160,25 @@ def build_parser() -> argparse.ArgumentParser:
     common(collect)
     collect.add_argument("--target", type=int, default=5000, help="stop after this many audio clips")
     collect.add_argument("--max-per-query", type=int, default=400, help="ads read per search word")
-    collect.add_argument("--keywords-file", type=Path, help="one search word per line (default: built-in list)")
+    collect.add_argument(
+        "--keywords-file", type=Path, help="one search word per line (default: built-in list)"
+    )
     collect.add_argument("--block-pages", type=Path, help="advertiser names to always reject, one per line")
-    collect.add_argument("--include-unknown", action="store_true", help="also download ads with no Algerian evidence")
-    collect.add_argument("--include-inactive", action="store_true", help="also search ads that stopped running")
+    collect.add_argument(
+        "--include-unknown", action="store_true", help="also download ads with no Algerian evidence"
+    )
+    collect.add_argument(
+        "--include-inactive", action="store_true", help="also search ads that stopped running"
+    )
     collect.add_argument("--no-download", action="store_true", help="only list and classify, no audio")
     collect.add_argument("--headless", action="store_true", help="do not show the browser window")
     collect.add_argument("--browser-channel", default=None, help='"chrome" to use the installed Chrome')
     collect.add_argument("--browser-path", default=None, help="path of a Chromium/Chrome executable")
     collect.add_argument("--dump-raw", action="store_true", help="keep the raw answers (for debugging)")
     collect.add_argument("--wav-rate", type=int, default=24_000)
+    collect.add_argument(
+        "--workers", type=int, default=4, help=f"videos downloaded at once (1-{MAX_WORKERS})"
+    )
     collect.set_defaults(func=_collect)
 
     extract = sub.add_parser("extract", help="keep only the audio of every video in a folder")

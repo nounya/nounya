@@ -6,13 +6,14 @@ import os
 import shutil
 import subprocess
 import threading
+import time
 from pathlib import Path
 
 import pytest
 
 from data_collection import audio
 from data_collection.classify import classify_ad
-from data_collection.cli import main
+from data_collection.cli import _save_audio, main
 from data_collection.meta_ad_library import (
     CollectorConfig,
     MetaAdLibraryCollector,
@@ -194,6 +195,52 @@ def test_extract_folder_reports_silent_videos(tmp_path: Path, capsys: pytest.Cap
     assert (tmp_path / "audio" / "wav" / "shop__one.wav").exists()
     assert not list((tmp_path / "audio").rglob("*.mp4"))
     assert "mute.mp4" in capsys.readouterr().out
+
+
+@needs_ffmpeg
+def test_videos_are_downloaded_several_at_once(tmp_path: Path) -> None:
+    site = tmp_path / "site"
+    site.mkdir()
+    for index in range(4):
+        _make_video(site / f"v{index}_n.mp4", seconds=1.0 + index * 0.2)
+    shutil.copy(site / "v0_n.mp4", site / "copy_n.mp4")
+    active, peak, lock = [0], [0], threading.Lock()
+
+    class SlowHandler(http.server.SimpleHTTPRequestHandler):
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            super().__init__(*args, directory=str(site), **kwargs)  # type: ignore[arg-type]
+
+        def log_message(self, *args: object) -> None:
+            pass
+
+        def do_GET(self) -> None:
+            with lock:
+                active[0] += 1
+                peak[0] = max(peak[0], active[0])
+            time.sleep(0.5)
+            try:
+                super().do_GET()
+            finally:
+                with lock:
+                    active[0] -= 1
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), SlowHandler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    out = tmp_path / "ads"
+    store = AdStore(out / "ads.sqlite")
+    ok = classify_ad("توصيل 58 ولاية 2000 دج")
+    names = ["v0_n.mp4", "v1_n.mp4", "v2_n.mp4", "v3_n.mp4", "copy_n.mp4", "missing_n.mp4"]
+    for index, name in enumerate(names):
+        store.add(AdRecord(ad_id=str(index), video_urls=[f"{base}/{name}"]), ok)
+    try:
+        saved = _save_audio(store, out, include_unknown=False, wav_rate=24_000, workers=4)
+    finally:
+        server.shutdown()
+    assert saved == 4 and peak[0] >= 3
+    statuses = sorted(r["status"] for r in store.all_rows())
+    assert statuses == ["done", "done", "done", "done", "duplicate", "failed"]
+    assert len(list((out / "audio" / "wav").iterdir())) == 4 == len(list((out / "audio" / "original").iterdir()))
 
 
 # ------------------------------------------------------------------ browser run against a local page

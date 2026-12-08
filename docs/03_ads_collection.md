@@ -35,6 +35,7 @@
 python -m data_collection collect --target 5000              # الجلب
 python -m data_collection collect --keywords-file words.txt  # كلمات بحث من عندك، كلمة في كل سطر
 python -m data_collection collect --block-pages blocked.txt  # صفحات ترفضها دائماً
+python -m data_collection collect --workers 6                # عدد الفيديوهات المنزَّلة معاً (الافتراضي 4، الأقصى 8)
 python -m data_collection extract D:\videos --out D:\audio   # فيديوهات محلية ← صوت
 python -m data_collection stats                              # ما جُمع حتى الآن
 python -m data_collection export                             # جدول ads.csv يُفتح في Excel
