@@ -26,7 +26,7 @@ training/
   scripts/run_baseline.py                 تشغيل مجموعة الاختبار وقياس الأداء
   notebooks/01_baseline_inference.ipynb   نفس الشيء على Colab
   dataset/                                جدول التوسيم ومدقّق جودة البيانات
-tests/               0 اختباراً
+tests/               110 اختبارات
 ```
 
 ## اكتب كما تشاء، والمحرك يوحّد
