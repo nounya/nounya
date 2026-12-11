@@ -16,21 +16,13 @@ from __future__ import annotations
 import argparse
 import json
 import platform
-import re
 import time
 from pathlib import Path
-from typing import Literal
-
-import soundfile as sf
 
 from ai_engine.evaluation import load_testset
 from ai_engine.habibi_adapter import HabibiConfig, HabibiEngine
-from ai_engine.inference import ReferenceVoice, SynthesisRequest
-from ai_engine.inference.assembler import assemble
-from ai_engine.text_processing import AlgerianTextNormalizer, NormalizerConfig, segment_text
-
-LatinStrategy = Literal["transliterate", "keep"]
-_LATIN = re.compile(r"[A-Za-zÀ-ÿ]")
+from ai_engine.inference import ReferenceVoice
+from training.testset_runner import run_testset
 
 
 def main() -> None:
@@ -64,56 +56,10 @@ def main() -> None:
     engine.load()
     load_seconds = time.perf_counter() - started
     reference = ReferenceVoice(audio_path=args.ref_audio, transcript=args.ref_text)
-    limit = engine.max_text_bytes(reference)
-    args.out.mkdir(parents=True, exist_ok=True)
-
     items = [i for i in load_testset() if not args.ids or i.id in args.ids]
-    rows = []
-    for item in items:
-        strategies: list[LatinStrategy] = ["transliterate", "keep"] if args.latin == "both" else [args.latin]
-        if not _LATIN.search(item.text):
-            strategies = strategies[:1]
-        for strategy in strategies:
-            normalizer = AlgerianTextNormalizer(
-                NormalizerConfig(dialect=args.dialect, latin_strategy=strategy)
-            )
-            normalized = normalizer.normalize(item.text)
-            segments = segment_text(normalized.text, max_bytes=limit)
-            results = [
-                engine.synthesize(SynthesisRequest(text=s.text, reference=reference, seed=args.seed))
-                for s in segments
-            ]
-            audio = assemble(
-                [r.audio for r in results], [s.boundary for s in segments], results[0].sample_rate
-            )
-            name = f"{item.id}__{args.dialect}__{strategy}.wav"
-            sf.write(args.out / name, audio, results[0].sample_rate, subtype="PCM_16")
-            generation = sum(r.generation_seconds for r in results)
-            speech = sum(r.duration_seconds for r in results)
-            vram = [r.peak_vram_mb for r in results if r.peak_vram_mb is not None]
-            row = {
-                "id": item.id,
-                "category": item.category,
-                "latin_strategy": strategy,
-                "dialect": args.dialect,
-                "input": item.text,
-                "spoken_text": normalized.text,
-                "needs_review": [c.model_dump() for c in normalized.needs_review],
-                "warnings": normalized.warnings,
-                "segments": len(segments),
-                "audio_seconds": round(len(audio) / results[0].sample_rate, 3),
-                "generation_seconds": round(generation, 3),
-                "real_time_factor": round(generation / speech, 4),
-                "time_to_first_audio": round(results[0].generation_seconds, 3),
-                "peak_vram_mb": round(max(vram), 1) if vram else None,
-                "seed": args.seed,
-                "file": name,
-            }
-            rows.append(row)
-            print(json.dumps(row, ensure_ascii=False), flush=True)
-
-    with (args.out / "results.jsonl").open("w", encoding="utf-8") as fh:
-        fh.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in rows)
+    rows = run_testset(
+        engine, reference, items, args.out, dialect=args.dialect, latin=args.latin, seed=args.seed
+    )
 
     import torch
 
@@ -129,7 +75,7 @@ def main() -> None:
         "reference_audio": args.ref_audio.name,
         "model_load_seconds": round(load_seconds, 2),
         "items": len(rows),
-        "mean_real_time_factor": round(sum(r["real_time_factor"] for r in rows) / len(rows), 4)
+        "mean_real_time_factor": round(sum(r["real_time_factor"] or 0 for r in rows) / len(rows), 4)
         if rows
         else None,
         "max_peak_vram_mb": max(vram_all) if vram_all else None,
